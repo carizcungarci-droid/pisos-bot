@@ -36,34 +36,50 @@ def http(url, data=None, headers=None):
 
 
 # ---------------------------------------------------------------- Plaza
-def fetch_plaza():
-    """API JSON que usa la propia web de Plaza (plaza.newnewnew.space)."""
-    raw = http(
+def _plaza_request(extra):
+    return http(
         "https://plaza.newnewnew.space/portal/object/frontend/getallobjects/format/json",
-        data={},
+        data=extra,
         headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
     )
-    if "--debug" in sys.argv:
-        print(f"[Plaza][diag] respuesta de {len(raw)} caracteres. Inicio: {raw[:400]!r}")
-    payload = json.loads(raw)
-    items = payload if isinstance(payload, list) else payload.get("result") or payload.get("data") or []
-    if "--debug" in sys.argv:
-        keys = list(payload.keys()) if isinstance(payload, dict) else "lista"
-        print(f"[Plaza][diag] claves principales: {keys}; elementos: {len(items)}")
-        if items and isinstance(items[0], dict):
-            print(f"[Plaza][diag] campos de un anuncio: {sorted(items[0].keys())}")
-            cities = {str((i.get("city") or {}).get("name") if isinstance(i.get("city"), dict) else i.get("city")) for i in items}
-            print(f"[Plaza][diag] ciudades presentes: {sorted(cities)[:30]}")
+
+
+def _place(it, field):
+    v = it.get(field)
+    v = v.get("name") if isinstance(v, dict) else v
+    return str(v or "").strip()
+
+
+def fetch_plaza():
+    """API JSON que usa la propia web de Plaza (plaza.newnewnew.space)."""
+    debug = "--debug" in sys.argv
+    by_id = {}
+    # Se prueba la peticion normal y otra pidiendo mas resultados; se juntan sin duplicar.
+    for label, extra in (("normal", {}), ("limit=1000", {"limit": 1000})):
+        try:
+            payload = json.loads(_plaza_request(extra))
+        except Exception as e:
+            if debug:
+                print(f"[Plaza][diag] peticion {label} fallo: {e}")
+            continue
+        items = payload if isinstance(payload, list) else payload.get("result") or payload.get("data") or []
+        if debug:
+            cities = sorted({_place(i, "city") for i in items})
+            print(f"[Plaza][diag] peticion {label}: {len(items)} anuncios. Ciudades: {cities}")
+        for it in items:
+            by_id[it.get("id") or it.get("urlKey")] = it
+    if debug:
+        print(f"[Plaza][diag] total tras juntar: {len(by_id)} anuncios")
+
     out = []
-    for it in items:
-        city = it.get("city")
-        city = city.get("name") if isinstance(city, dict) else city
-        if (city or "").strip().lower() != CITY.lower():
+    for it in by_id.values():
+        place = " ".join(_place(it, f) for f in ("city", "municipality", "regio", "neighborhood")).lower()
+        if CITY.lower() not in place:
             continue
         key = it.get("urlKey") or it.get("id")
         street = " ".join(str(x) for x in (it.get("street"), it.get("houseNumber")) if x)
-        rent = it.get("totalRent") or it.get("netRent") or it.get("price")
-        area = it.get("areaDwelling") or it.get("livingArea")
+        rent = it.get("totalRent") or it.get("netRent")
+        area = it.get("areaDwelling")
         bits = [b for b in (f"EUR {rent}" if rent else None, f"{area} m2" if area else None) if b]
         out.append({
             "id": f"plaza:{it.get('id') or key}",
