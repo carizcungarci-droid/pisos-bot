@@ -43,8 +43,17 @@ def fetch_plaza():
         data={},
         headers={"X-Requested-With": "XMLHttpRequest", "Accept": "application/json"},
     )
+    if "--debug" in sys.argv:
+        print(f"[Plaza][diag] respuesta de {len(raw)} caracteres. Inicio: {raw[:400]!r}")
     payload = json.loads(raw)
     items = payload if isinstance(payload, list) else payload.get("result") or payload.get("data") or []
+    if "--debug" in sys.argv:
+        keys = list(payload.keys()) if isinstance(payload, dict) else "lista"
+        print(f"[Plaza][diag] claves principales: {keys}; elementos: {len(items)}")
+        if items and isinstance(items[0], dict):
+            print(f"[Plaza][diag] campos de un anuncio: {sorted(items[0].keys())}")
+            cities = {str((i.get("city") or {}).get("name") if isinstance(i.get("city"), dict) else i.get("city")) for i in items}
+            print(f"[Plaza][diag] ciudades presentes: {sorted(cities)[:30]}")
     out = []
     for it in items:
         city = it.get("city")
