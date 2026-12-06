@@ -1,0 +1,45 @@
+name: Buscar pisos nuevos
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+    inputs:
+      debug:
+        description: "Solo mostrar lo que encuentra, sin avisar ni guardar"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: housing-bot
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ejecutar bot
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          CODOMO_URL: ${{ vars.CODOMO_URL }}
+          CODOMO_LINK_PATTERN: ${{ vars.CODOMO_LINK_PATTERN }}
+        run: |
+          if [ "${{ inputs.debug }}" = "true" ]; then
+            python3 bot.py --debug
+          else
+            python3 bot.py
+          fi
+
+      - name: Guardar estado
+        if: ${{ inputs.debug != true }}
+        run: |
+          git config user.name "housing-bot"
+          git config user.email "housing-bot@users.noreply.github.com"
+          git add state.json
+          git diff --cached --quiet || (git commit -m "Actualizar anuncios vistos" && git push)
